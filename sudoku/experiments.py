@@ -58,7 +58,7 @@ def run_one(board, method, timeout=120.0, seed=0, heuristic="degree"):
                timeout=elapsed >= timeout, n_viol=len(failed),
                iters=sum(h["iters"] for h in history), n_repairs=result["n_repairs"],
                solution="".join(str(x) for line in result["board"] for x in line),
-               history=history)
+               sat=history[-1]["sat"], energy=history[-1]["energy"], history=history)
     for rule in range(5):
         row[f"R{rule+1}"] = sum(i // 112 == rule for i in failed)
     return row
@@ -91,11 +91,11 @@ def main():
                     history = row.pop("history")
                     row.update(board_idx=i, difficulty=board.difficulty)
                     rows.append(row)
-                    # Um exemplo por heurística, priorizando reparos bem-sucedidos.
-                    if method == "ltn+maxsat" and row["n_repairs"]:
-                        if h not in cases or (row["solved"] and not cases[h]["solved"]):
-                            cases[h] = dict(board_idx=i, seed=seed, initial=board.board,
-                                            solved=row["solved"], history=history)
+                    # Primeiro reparo bem-sucedido de cada heurística em grades distintas.
+                    if (method == "ltn+maxsat" and row["n_repairs"] and row["solved"]
+                            and h not in cases and all(c["board_idx"] != i for c in cases.values())):
+                        cases[h] = dict(board_idx=i, seed=seed, initial=board.board,
+                                        solved=row["solved"], history=history)
     df = pd.DataFrame(rows)
     df.to_csv(args.out, index=False)
     if cases:

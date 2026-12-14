@@ -115,7 +115,8 @@ def repair(board, solver_fn, clauses=None, heuristic="degree",
             reset = select(working, clauses, failed, k_reset, **options)
         history.append(dict(iter=step, n_viol=len(failed), reset_cells=reset,
                             board=proposed, trace=result.get("trace", []),
-                            iters=result.get("iters", 0)))
+                            iters=result.get("iters", 0), sat=result.get("sat"),
+                            energy=result.get("energy")))
         if verbose:
             print(step, "violações", len(failed), "reset", reset)
         if not reset:

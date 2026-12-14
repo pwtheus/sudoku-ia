@@ -113,3 +113,24 @@ class TestReparo(unittest.TestCase):
             result = run_one(EMPTY, method, timeout=0)
             self.assertTrue(result["timeout"])
             self.assertEqual(result["iters"], 0)
+
+    def test_escolha_de_pistas(self):
+        from random import Random
+        from sudoku.maxsat_repair import (heuristic_degree, heuristic_greedy,
+                                           heuristic_random, violated_clauses)
+        board = [row[:] for row in VALID]
+        board[0][0] = 2
+        kb = build_kb(EMPTY)
+        failed = violated_clauses(board, kb)
+        self.assertEqual(heuristic_degree(board, kb, failed), [(1, 1)])
+        scores = {}
+        for r, c in {(r, c) for i in failed for r, c, _, _ in kb[i]}:
+            trial = [row[:] for row in board]
+            trial[r-1][c-1] = 0
+            scores[r, c] = count_violations(trial, kb)
+        greedy = heuristic_greedy(board, kb, failed)
+        self.assertEqual(scores[greedy[0]], min(scores.values()))
+        sample = heuristic_random(board, kb, failed, k=2, rng=Random(1))
+        self.assertEqual(len(set(sample)), 2)
+        self.assertTrue(set(sample) <= scores.keys())
+        self.assertEqual(board[0][0], 2)
