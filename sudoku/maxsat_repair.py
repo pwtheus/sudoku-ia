@@ -13,8 +13,10 @@ Uso:
 from __future__ import annotations
 import copy
 import random
-from typing import Callable, Dict, List, Tuple
-from .kb import Clause, build_kb, N
+import time
+from collections import Counter
+from typing import List
+from .kb import build_kb
 
 
 def _eval_literal(board, lit):
@@ -49,41 +51,76 @@ def _cells_of_clause(clause):
     return cells
 
 
-# Heurísticas (TODO)
+def _degrees(board, clauses, violadas):
+    # Uma célula que já está vazia na entrada não é uma pista a relaxar.
+    return Counter((r, c) for i in violadas for r, c in _cells_of_clause(clauses[i])
+                   if board[r - 1][c - 1])
+
+
 def heuristic_degree(board, clauses, violadas, k=1):
-    """Reseta as k células em mais cláusulas violadas (TODO)."""
-    # TODO
-    raise NotImplementedError
+    counts = _degrees(board, clauses, violadas)
+    return [cell for cell, _ in counts.most_common(k)]
 
 
 def heuristic_random(board, clauses, violadas, k=1, rng=None):
-    """Escolhe k células aleatórias entre as violadas (TODO)."""
-    # TODO
-    raise NotImplementedError
+    cells = list(_degrees(board, clauses, violadas))
+    return (rng or random).sample(cells, min(k, len(cells)))
 
 
-def heuristic_greedy(board, clauses, violadas, k=1):
-    """Para cada célula candidata, testa reset e conta violações restantes;
-    escolhe as k que mais reduzem (TODO)."""
-    # TODO
-    raise NotImplementedError
+def heuristic_greedy(board, clauses, violadas, k=1, *, proposal=None):
+    candidates = list(_degrees(board, clauses, violadas))
+    trial = copy.deepcopy(board if proposal is None else proposal)
+    chosen = []
+    for _ in range(min(k, len(candidates))):
+        def remaining(cell):
+            r, c = cell
+            old = trial[r - 1][c - 1]
+            trial[r - 1][c - 1] = 0
+            score = count_violations(trial, clauses)
+            trial[r - 1][c - 1] = old
+            return score
+
+        r, c = min(candidates, key=remaining)
+        trial[r - 1][c - 1] = 0
+        candidates.remove((r, c))
+        chosen.append((r, c))
+    return chosen
 
 
-HEURISTICS = {
-    'degree': heuristic_degree,
-    'random': heuristic_random,
-    'greedy': heuristic_greedy,
-}
+HEURISTICS = {"degree": heuristic_degree, "random": heuristic_random,
+              "greedy": heuristic_greedy}
 
 
-# Laço principal (TODO)
 def repair(board, solver_fn, clauses=None, heuristic="degree",
-           max_iter=10, k_reset=1, seed=0, verbose=True) -> Dict:
-    """Laço de reparo estilo MaxSAT (TODO).
-
-    Retorna dict: 'solved', 'board', 'n_repairs', 'history'.
-    O 'history' é lista de dicts com 'iter', 'n_viol', 'reset_cells',
-    'board'. Deve ser mostrado no relatório.
-    """
-    # TODO
-    raise NotImplementedError
+           max_iter=10, k_reset=1, seed=0, verbose=True, *, deadline=None):
+    """Relaxa pistas na entrada, mas mede sucesso sempre na KB original."""
+    working = copy.deepcopy(board)
+    if clauses is None:
+        clauses = build_kb(board)
+    select = HEURISTICS[heuristic]
+    rng = random.Random(seed)
+    history = []
+    for step in range(max_iter + 1):
+        result = solver_fn(copy.deepcopy(working))
+        proposed = result["board"]
+        failed = violated_clauses(proposed, clauses)
+        reset = []
+        expired = deadline is not None and time.perf_counter() >= deadline
+        if failed and step < max_iter and not expired:
+            options = {}
+            if heuristic == "random":
+                options["rng"] = rng
+            if heuristic == "greedy":
+                options["proposal"] = proposed
+            reset = select(working, clauses, failed, k_reset, **options)
+        history.append(dict(iter=step, n_viol=len(failed), reset_cells=reset,
+                            board=proposed, trace=result.get("trace", []),
+                            iters=result.get("iters", 0)))
+        if verbose:
+            print(step, "violações", len(failed), "reset", reset)
+        if not reset:
+            break
+        for r, c in reset:
+            working[r - 1][c - 1] = 0
+    return dict(solved=not failed, board=proposed, n_repairs=step,
+                n_viol=len(failed), history=history)

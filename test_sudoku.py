@@ -74,3 +74,42 @@ class TestSolvers(unittest.TestCase):
             self.assertEqual(len(result["trace"]), result["iters"] + 1)
             self.assertTrue(result["converged"])
         self.assertEqual(board[0][1], 0)
+
+
+class TestReparo(unittest.TestCase):
+    def test_heuristicas(self):
+        from sudoku.maxsat_repair import HEURISTICS, repair
+        wrong = [row[:] for row in VALID]
+        wrong[0][0] = 2
+        for h in HEURISTICS:
+            answers = iter([wrong, VALID])
+            result = repair(VALID, lambda b: {"board": next(answers)},
+                            heuristic=h, verbose=False)
+            self.assertTrue(result["solved"])
+            self.assertEqual(result["n_repairs"], 1)
+            self.assertEqual(len(result["history"][0]["reset_cells"]), 1)
+            self.assertEqual(result["history"][1]["reset_cells"], [])
+
+    def test_pista_inconsistente(self):
+        from sudoku.maxsat_repair import repair
+        wrong = [row[:] for row in VALID]
+        wrong[0][0] = 2
+        result = repair(wrong, lambda b: {"board": VALID}, verbose=False)
+        self.assertFalse(result["solved"])
+        self.assertEqual(result["n_viol"], 1)
+        self.assertEqual(result["n_repairs"], 1)
+        self.assertEqual(wrong[0][0], 2)
+
+    def test_benchmark(self):
+        from pathlib import Path
+        from sudoku.experiments import load_benchmark, run_one
+        df = load_benchmark(Path("data/benchmark.csv"))
+        self.assertEqual(df.difficulty.value_counts().to_dict(),
+                         {"easy": 10, "medium": 10, "hard": 10})
+        self.assertEqual(df.board.astype(str).nunique(), 30)
+        self.assertEqual(len(load_benchmark(Path("data/sample_boards.csv"))), 6)
+        for method in ("ltn", "lbm"):
+            self.assertTrue(run_one(VALID, method)["solved"])
+            result = run_one(EMPTY, method, timeout=0)
+            self.assertTrue(result["timeout"])
+            self.assertEqual(result["iters"], 0)
