@@ -5,11 +5,9 @@ import time
 from pathlib import Path
 
 import pandas as pd
-import torch
 
 from .kb import build_kb
 from .lbm_solver import LogicalBoltzmannMachine
-from .ltn_solver import solve as solve_ltn
 from .maxsat_repair import HEURISTICS, repair, violated_clauses
 
 METHODS = ["ltn", "lbm", "ltn+maxsat", "lbm+maxsat"]
@@ -27,9 +25,12 @@ def load_benchmark(path: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def run_one(board, method, timeout=120.0, seed=0, heuristic="degree"):
+def run_one(board, method, timeout=120.0, seed=0, heuristic="degree", *, keep_trace=True):
     if method not in METHODS:
         raise ValueError(method)
+    if method.startswith("ltn"):
+        from .ltn_solver import solve as solve_ltn
+
     start = time.perf_counter()
     deadline = start + timeout
     clauses = build_kb(board)
@@ -41,10 +42,10 @@ def run_one(board, method, timeout=120.0, seed=0, heuristic="degree"):
         attempt += 1
         if method.startswith("ltn"):
             return solve_ltn(current, max_iter=100, lr=0.15, seed=current_seed,
-                             deadline=deadline)
+                             deadline=deadline, keep_trace=keep_trace)
         lbm = LogicalBoltzmannMachine(build_kb(current))
         return lbm.solve(current, n_restarts=2, n_steps=3500, seed=current_seed,
-                         deadline=deadline)
+                         deadline=deadline, keep_trace=keep_trace)
 
     # Com limite zero, só há a primeira proposta, sem intervenção do MaxSAT.
     use_repair = method.endswith("+maxsat")
@@ -66,7 +67,10 @@ def run_one(board, method, timeout=120.0, seed=0, heuristic="degree"):
 
 def summarize(df):
     keys = ["method", "heuristic", "difficulty"]
-    return df.groupby(keys)[["solved", "time", "iters", "n_viol", "n_repairs"]].mean()
+    # Falhas contam nas outras médias, mas não nos passos até a solução.
+    steps = df["iters"].where(df["solved"])
+    metrics = ["solved", "time", "iters", "n_viol", "n_repairs"]
+    return df.assign(iters=steps).groupby(keys)[metrics].mean()
 
 
 def main():
@@ -79,21 +83,26 @@ def main():
     ap.add_argument("--heuristics", nargs="+", choices=HEURISTICS, default=["degree"])
     args = ap.parse_args()
     bench = load_benchmark(args.benchmark)
-    torch.set_num_threads(1)
     if any(m.startswith("ltn") for m in args.methods):
+        import torch
+        from .ltn_solver import solve as solve_ltn
+
+        torch.set_num_threads(1)
         solve_ltn([[0] * 4 for _ in range(4)], max_iter=1)  # inicializa o Adam
     rows, cases = [], {}
     for i, board in enumerate(bench.itertuples(), 1):
         for seed in args.seed:
             for method in args.methods:
                 for h in args.heuristics if method.endswith("+maxsat") else ["degree"]:
-                    row = run_one(board.board, method, args.timeout, seed, h)
+                    save_trace = (method == "ltn+maxsat" and h not in cases
+                                  and all(c["board_idx"] != i for c in cases.values()))
+                    row = run_one(board.board, method, args.timeout, seed, h,
+                                  keep_trace=save_trace)
                     history = row.pop("history")
                     row.update(board_idx=i, difficulty=board.difficulty)
                     rows.append(row)
                     # Primeiro reparo bem-sucedido de cada heurística em grades distintas.
-                    if (method == "ltn+maxsat" and row["n_repairs"] and row["solved"]
-                            and h not in cases and all(c["board_idx"] != i for c in cases.values())):
+                    if save_trace and row["n_repairs"] and row["solved"]:
                         cases[h] = dict(board_idx=i, seed=seed, initial=board.board,
                                         solved=row["solved"], history=history)
     df = pd.DataFrame(rows)
@@ -101,7 +110,8 @@ def main():
     if cases:
         args.out.with_suffix(".traces.json").write_text(json.dumps(cases, indent=2),
                                                        encoding="utf-8")
-    print(summarize(df).to_string())
+    print(summarize(df).to_string(na_rep="sem acertos"))
+    print("A coluna iters mostra a média de passos apenas nas tentativas resolvidas.")
 
 
 if __name__ == "__main__":

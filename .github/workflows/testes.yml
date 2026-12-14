@@ -1,0 +1,51 @@
+name: Testes e resultados do Sudoku
+on:
+  push:
+    branches: [main]
+    paths: ['sudoku/**', 'data/**', 'test_sudoku.py', 'requirements.txt', '.github/workflows/testes.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m sudoku
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v
+      - run: python -m sudoku.experiments --benchmark data/sample_boards.csv --out out.csv
+      - run: python -m sudoku.experiments --benchmark data/benchmark.csv --out reproducao.csv --seeds 0 1 2 --heuristics degree random greedy --timeout 120
+      - name: Conferir as 720 tentativas e os três rastros
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          import pandas as pd
+
+          dados = pd.read_csv("reproducao.csv")
+          assert len(dados) == 720 and not dados.timeout.any()
+          assert not dados.duplicated(["board_idx", "seed", "method", "heuristic"]).any()
+          assert dados.solved.equals(dados.n_viol == 0)
+          print(dados.groupby(["method", "heuristic"])[["solved", "n_repairs"]].sum())
+          casos = json.loads(Path("reproducao.traces.json").read_text())
+          assert set(casos) == {"degree", "random", "greedy"}
+          for nome, caso in casos.items():
+              assert all(len(h["trace"]) == h["iters"] + 1 for h in caso["history"])
+              print(nome, caso["board_idx"], [h["n_viol"] for h in caso["history"]])
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resultados
+          path: |
+            reproducao.csv
+            reproducao.traces.json

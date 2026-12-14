@@ -4,7 +4,7 @@
 
 **Repositório** — [pwtheus/sudoku-ia](https://github.com/pwtheus/sudoku-ia)
 
-**Divisão da redação e revisão informada pela equipe**
+**Divisão da redação e revisão**
 
 | Seção | Responsáveis |
 |---|---|
@@ -16,19 +16,21 @@
 
 ## 1. Contexto e abordagens
 
-Uma casa vazia pode aceitar o número 2 pela linha e rejeitar esse mesmo número pela coluna. É por isso que olhar uma casa de cada vez não basta. No Sudoku, uma escolha afeta também as outras casas do bloco. Representamos essas relações com 64 variáveis. Por exemplo, x(3, 2, 1) diz que o número da segunda casa da terceira linha é 1.
+Uma casa pode aceitar o número 2 pela linha e rejeitá-lo pela coluna. Por isso precisamos conferir as escolhas em conjunto. O Sudoku 4×4 tem 16 casas e quatro opções por casa. Usamos 64 variáveis. Por exemplo, x(3, 2, 1) significa que a casa da linha 3, coluna 2, contém o número 1.
 
 Usamos a mesma ideia de “exatamente um” quatro vezes. Ela vale para os números de uma casa (R1) e para as posições de cada número em uma linha (R2), coluna (R3) e bloco (R4). Em cada grupo há uma cláusula que exige pelo menos uma escolha e seis que proíbem pares. São 16 grupos por regra, portanto 4 × 16 × 7 = 448 cláusulas. Cada pista acrescenta uma cláusula unitária (R5).
 
-A LTN atribui graus de verdade entre zero e um às 64 variáveis. O Adam ajusta esses valores pelo gradiente. A LBM trabalha com bits e sorteia mudanças. Uma configuração de energia menor tem maior peso na distribuição de Boltzmann. Dizemos que o modelo é generativo porque a própria amostragem produz configurações, inclusive quando a entrada não contém pistas. Já o laço inspirado em MaxSAT analisa as cláusulas que falharam e decide qual pista retirar temporariamente para pedir outra tentativa.
+A **LTN** dá uma nota de 0 a 1 para cada opção. O algoritmo Adam usa o gradiente para ajustar essas notas. A **LBM** sorteia mudanças e dá preferência às combinações que violam menos regras. Ela é generativa porque consegue criar uma grade mesmo quando começa sem pistas. Se uma tentativa falhar, o **MaxSAT** pode liberar uma pista por vez e chamar o mesmo método outra vez.
 
 ## 2. Resultados
 
-O arquivo do professor tem seis exemplos. Mantivemos esse arquivo para conferir a leitura e a execução. Para os experimentos, montamos [outras 30 entradas](../data/benchmark.csv) a partir de uma grade válida. Permutamos números, faixas de linhas e colunas e as posições dentro de cada faixa de duas. Depois ocultamos casas. Essas operações preservam pelo menos uma resposta possível. Os solucionadores receberam somente as pistas visíveis.
+Testamos os [seis exemplos](../data/sample_boards.csv) do professor e montamos [30 tabuleiros](../data/benchmark.csv) para a comparação. Partimos de uma grade correta, trocamos números e permutamos linhas e colunas sem quebrar os blocos. Depois escondemos alguns números. Assim, cada entrada tem pelo menos uma solução.
 
-Usamos a quantidade de pistas como critério de dificuldade. São dez nos fáceis, seis nos médios e três nos difíceis, exceto o último, que é vazio. Essa divisão não garante solução única nem mede exatamente o esforço para resolver. Uma pista bem localizada pode eliminar várias possibilidades ao mesmo tempo.
+Os fáceis têm dez pistas e os médios têm seis. Os difíceis têm três, exceto o último, que está vazio. Essa divisão serve para comparar grupos. A posição das pistas também influencia a dificuldade e algumas grades aceitam mais de uma resposta.
 
-Cada tabela reúne dez tabuleiros com as sementes 0, 1 e 2. Cada linha representa 30 execuções. Uma solução precisa satisfazer a base **original**, mesmo depois de remover pistas na entrada do solver. O tempo inclui todas as tentativas, inclusive falhas. A coluna de passos considera apenas acertos e soma o trabalho das chamadas até a solução. Na LTN, um passo é uma atualização do Adam. Na LBM, é uma proposta de inverter um bit, aceita ou rejeitada. As duas últimas colunas são médias sobre as 30 execuções.
+Os números das tabelas vêm do [CSV da execução original](../results.csv). Cada linha reúne dez tabuleiros, cada um com as sementes 0, 1 e 2. Só contamos um acerto se a resposta respeitou todas as pistas originais. O tempo, as violações e os reparos são médias das 30 tentativas. A média de passos inclui apenas os acertos. Um passo da LTN é um ajuste das notas. Na LBM, é uma proposta de mudança, aceita ou rejeitada.
+
+Na [execução de referência](https://github.com/pwtheus/sudoku-ia/actions/runs/49188206534), a LTN usou até 100 passos e taxa de aprendizado de 0,15. A LBM fez até duas inicializações de 3.500 propostas, com temperatura de 10 a 0,05. O peso das pistas na LTN e o das cláusulas na LBM foram 10. Permitimos até três reparos e 120 segundos por execução.
 
 ### 2.1 Tabuleiros fáceis (10)
 
@@ -43,7 +45,7 @@ Cada tabela reúne dez tabuleiros com as sementes 0, 1 e 2. Cada linha represent
 | LBM + MaxSAT (random) | 30/30 | 0,00318 | 263,60 | 0,00 | 0,00 |
 | LBM + MaxSAT (greedy) | 30/30 | 0,00313 | 263,60 | 0,00 | 0,00 |
 
-Todas as respostas dos dois métodos coincidiram para as três sementes. Como as entradas já traziam dez casas preenchidas, sobravam seis para decidir. Nenhuma chamada precisou de reparo. Por isso, a pequena diferença de tempo entre as linhas com e sem MaxSAT aqui reflete a variação da medição. Seria errado atribuir um ganho à escolha de pistas quando nenhuma foi retirada.
+As duas técnicas acertaram todas as tentativas e chegaram às mesmas grades. Como ninguém precisou retirar pistas, as pequenas diferenças de tempo entre as versões com reparo vêm da medição.
 
 ### 2.2 Tabuleiros médios (10)
 
@@ -58,7 +60,7 @@ Todas as respostas dos dois métodos coincidiram para as três sementes. Como as
 | LBM + MaxSAT (random) | 29/30 | 0,01856 | 2949,90 | 0,07 | 0,30 |
 | LBM + MaxSAT (greedy) | 24/30 | 0,02527 | 1719,21 | 0,27 | 0,40 |
 
-Nesse grupo apareceu a primeira diferença clara. O tabuleiro 12, com a semente 0, foi o único médio em que a LTN falhou. O reparo corrigiu esse caso com as três heurísticas. A LBM falhou sete vezes nos médios. Com random recuperou seis dessas sete tentativas. Com degree e greedy recuperou apenas uma em cada configuração. A diferença nos médios explica boa parte da vantagem de random no conjunto completo.
+A LTN só errou o tabuleiro 12 com a semente 0. As três estratégias corrigiram esse caso. A LBM errou sete vezes. Com random, corrigiu seis desses erros. Com degree ou greedy, corrigiu um. Foi nos médios que o sorteio mais ajudou a LBM.
 
 ### 2.3 Tabuleiros difíceis (10)
 
@@ -73,9 +75,11 @@ Nesse grupo apareceu a primeira diferença clara. O tabuleiro 12, com a semente 
 | LBM + MaxSAT (random) | 17/30 | 0,03351 | 2580,47 | 1,40 | 0,53 |
 | LBM + MaxSAT (greedy) | 17/30 | 0,03185 | 2580,47 | 1,47 | 0,57 |
 
-Aqui houve mais espaço para respostas diferentes. Dos onze pares em que ambos acertaram, só três terminaram com grades iguais. As pistas retiradas fizeram falta em alguns casos. Por exemplo, no tabuleiro 29 com semente 0, a LTN com random terminou com linhas, colunas e blocos válidos, mas contrariou uma pista. Degree e greedy chegaram a uma resposta válida para a entrada original. Já a LBM permaneceu com 17 acertos nas três versões com reparo, mesmo com a queda da média de violações.
+Nos difíceis, os dois métodos acertaram juntos em 11 tentativas e só deram a mesma resposta em três. No tabuleiro 29, semente 0, a LTN com random acertou linhas, colunas e blocos, mas mudou uma pista. Essa resposta foi rejeitada. A LBM ficou com 17 acertos com ou sem reparo.
 
 ### 2.4 Heurísticas do MaxSAT
+
+Os valores abaixo são da execução original. Os [resultados atuais](https://github.com/pwtheus/sudoku-ia/actions/workflows/testes.yml) ficam disponíveis junto com os testes da versão atual.
 
 | Heurística | Acertos em 180 | Reparos totais | Reparos médios | Tempo médio (s) |
 |---|---:|---:|---:|---:|
@@ -83,9 +87,13 @@ Aqui houve mais espaço para respostas diferentes. Dos onze pares em que ambos a
 | random | 160 | 34 | 0,189 | 0,04602 |
 | greedy | 156 | 38 | 0,211 | 0,04666 |
 
-Cada linha junta 90 tentativas de cada solver. Só 27 das 180 chegaram a retirar uma pista. As demais incluem tanto os acertos de primeira quanto os erros sem uma pista disponível nas cláusulas violadas. Se considerarmos apenas essas 27, as médias de reparos ficam em 1,48, 1,26 e 1,41, respectivamente.
+Cada estratégia teve 90 tentativas com a LTN e 90 com a LBM. Em apenas 27 das 180 foi possível liberar uma pista. Nas demais, a primeira resposta já estava correta ou nenhuma pista participava dos conflitos.
 
-Usamos as coordenadas das cláusulas violadas para escolher entre as pistas ainda presentes. Degree conta em quantas delas a casa aparece. Random sorteia uma candidata. Greedy faz uma cópia da proposta, zera uma candidata por vez e conta quantas cláusulas ficam sem um literal verdadeiro. Escolhe a menor contagem. Como o avaliador do modelo considera a casa vazia indefinida para os dois sinais, esse teste pode até aumentar o número de cláusulas sem suporte. O efeito real da retirada só aparece quando o solver roda de novo.
+**Como escolhemos a pista.** Degree escolhe a que aparece em mais conflitos. Random sorteia uma das candidatas. Greedy testa cada retirada e escolhe a que deixa menos conflitos definidos.
+
+**O que mudou em greedy.** Na execução original, a casa vazia podia gerar erros provisórios. Agora, se uma regra depende da casa liberada, deixamos essa regra pendente até a próxima tentativa. A conferência final continua exigindo todas as pistas. Com uma retirada por vez, eliminar o maior número de conflitos deixa o menor número de conflitos restantes. Por isso, com o mesmo desempate, greedy e degree escolhem a mesma casa.
+
+O ajuste mantém os acertos da tabela. Greedy passa a fazer 9 reparos na LTN e 31 na LBM, totalizando 40. Para cada dificuldade, os passos e as violações de greedy passam a coincidir com os de degree. A tabela preserva os tempos e as contagens originais para permitir a conferência com o CSV.
 
 ## 3. Discussão
 
@@ -93,7 +101,7 @@ Usamos as coordenadas das cláusulas violadas para escolher entre as pistas aind
 
 #### 1. As soluções foram idênticas?
 
-Usamos as duas versões sem reparo. Para cada par com o mesmo tabuleiro e a mesma semente, comparamos as 16 casas. Na tabela, o número indica quantas casas diferem. **V** indica que ambos resolveram, **L** que só a LTN resolveu, **B** que só a LBM resolveu e **F** que os dois falharam. Quando ocorre uma falha, a distância compara propostas finais, mesmo que inválidas.
+Comparamos as 16 casas das propostas sem reparo, sempre com o mesmo tabuleiro e a mesma semente. O número indica quantas casas diferem. **V** significa que ambos acertaram, **L** que só a LTN acertou, **B** que só a LBM acertou e **F** que ambos falharam.
 
 | Tabuleiro | Semente 0 | Semente 1 | Semente 2 |
 |---|---:|---:|---:|
@@ -128,7 +136,7 @@ Usamos as duas versões sem reparo. Para cada par com o mesmo tabuleiro e a mesm
 | 29 | 9 F | 0 V | 5 L |
 | 30 | 10 V | 15 B | 16 F |
 
-Em 50 dos 90 pares, as grades foram iguais. Em outros 14, as duas respostas foram válidas e diferentes. No tabuleiro 25, por exemplo, a semente 0 deu 12 diferenças e a semente 2 deu zero. As quatro respostas usadas nessas duas comparações respeitam todas as pistas. Exigir uma única grade como gabarito penalizaria soluções corretas.
+Em 50 dos 90 pares as grades foram iguais. Em outros 14, as duas respostas foram válidas e diferentes. No tabuleiro 25, com a semente 0, mudaram 12 casas. Ainda assim, as duas grades respeitaram todas as pistas. Comparar com um único gabarito descartaria uma solução correta.
 
 #### 2. Qual convergiu primeiro?
 
@@ -141,18 +149,18 @@ A LBM foi mais rápida nas três dificuldades. Para não tratar uma falha rápid
 | Difícil | 11 | 0,09845 | 0,01156 |
 | Geral | 64 | 0,05228 | 0,00680 |
 
-Incluindo também os erros, os tempos médios foram 0,06518 s para a LTN e 0,01344 s para a LBM. A diferença faz sentido para esta implementação. A LBM reaproveita a contagem de literais verdadeiros e, ao inverter um bit, só revisa as cláusulas afetadas. A LTN calcula as quatro regras e seus gradientes a cada atualização. Esses tempos dependem da máquina e da implementação.
+Incluindo também as falhas, a LTN levou em média 65,18 ms e a LBM, 13,44 ms. A LBM só atualiza as cláusulas afetadas pela mudança de um bit. A LTN recalcula as regras e seus gradientes a cada passo. Os tempos dependem da máquina.
 
 #### 3. Como os resultados variaram com a semente?
 
-Para cada tabuleiro, calculamos a variância amostral dos três tempos. Subtraímos a média de cada observação, somamos os quadrados das diferenças e dividimos por dois. Repetimos a conta para as violações. A tabela mostra a média das 30 variâncias de cada método. Assim, diferenças entre tabuleiros fáceis e difíceis não entram diretamente na medida de variação entre sementes.
+Para medir a estabilidade, comparamos três execuções de cada tabuleiro. Calculamos a variância amostral dos tempos e das violações em cada trio. Depois tiramos a média das 30 variâncias. Assim, comparamos o efeito da semente sem misturar tabuleiros de dificuldades diferentes.
 
 | Método | Variância do tempo (s²) | Variância das violações | Grades que variaram | Duas ou mais respostas válidas distintas |
 |---|---:|---:|---:|---:|
 | LTN | 0,00059535 | 4,80 | 16/30 | 14/30 |
 | LBM | 0,00009749 | 6,40 | 19/30 | 9/30 |
 
-A LTN resolveu 21 entradas nas três sementes. A LBM fez isso em 17. Uma mudança de resultado pode ser positiva quando revela outra solução válida. Também pode significar que uma das execuções falhou. Por isso separamos as duas contagens. Com três observações por entrada, as variâncias servem como descrição deste teste e podem mudar se repetirmos com outras sementes.
+A LTN acertou 21 tabuleiros nas três sementes. A LBM acertou 17. Uma mudança de grade tanto pode indicar uma falha quanto outra solução válida. Por isso, a última coluna conta apenas variações entre respostas corretas.
 
 #### 4. Quando uma falhou, a outra também falhou?
 
@@ -162,7 +170,7 @@ A LTN resolveu 21 entradas nas três sementes. A LBM fez isso em 17. Uma mudanç
 | LTN falhou | 6 | 5 | 11 |
 | Total | 70 | 20 | 90 |
 
-A resposta é “às vezes”. As falhas simultâneas ocorreram nos pares (12, 0), (26, 1), (28, 1), (29, 0) e (30, 2), em que o primeiro número identifica o tabuleiro. Em 21 pares, exatamente um método acertou. Nos 64 acertos em comum, os dois tiveram a mesma qualidade pelo critério do trabalho, pois sobraram zero violações de R1 a R5. A conferência foi feita contra a entrada de cada teste.
+As duas falharam juntas em cinco pares de tabuleiro e semente. Foram (12, 0), (26, 1), (28, 1), (29, 0) e (30, 2). Em 21 pares, apenas uma acertou. Nos 64 acertos em comum, ambas tiveram zero violações e a mesma qualidade pelo critério do trabalho.
 
 #### 5. Quais regras falharam?
 
@@ -173,17 +181,17 @@ A resposta é “às vezes”. As falhas simultâneas ocorreram nos pares (12, 0
 
 Os números contam cláusulas, não tabuleiros. Uma repetição pode vir acompanhada da ausência de outro número. Na LTN houve empate entre linhas, colunas e blocos. Na LBM apareceram mais violações de coluna, seguidas de perto pelas de linha. A amostra é pequena para afirmar que a LBM tem uma dificuldade especial com colunas.
 
-O zero em R1 tem uma explicação importante. Na leitura final, o argmax sempre escolhe um valor por casa, mesmo se os quatro graus forem baixos ou se o estado binário tiver mais de um bit ligado. Os estados intermediários podem violar R1. R5 ficou zerada nas versões puras porque a conversão preserva as pistas. No reparo, é preciso conferir também as que foram removidas.
+R1 ficou em zero porque, na resposta final, escolhemos um único número por casa. Mesmo que duas opções empatem, a função argmax devolve apenas uma delas. R5 ficou em zero porque os métodos sem reparo mantêm as pistas. Depois de um reparo, voltamos a conferir todas as pistas.
 
 ### 3.2 Discussão geral
 
-**6. Quando a LTN foi melhor?** Nos médios e difíceis, ela conseguiu respectivamente seis e três acertos a mais que a LBM. A LTN ajusta os 64 graus ao mesmo tempo. Usamos a sigmoide, o OU probabilístico para exigir pelo menos uma opção e o produto das negações dos seis pares para evitar duplicatas. A agregação universal combina os erros dos grupos, e SatAgg combina as quatro regras. A perda soma a insatisfação e dez vezes o erro quadrático nas pistas. O gradiente consegue reduzir vários conflitos no mesmo passo, embora uma satisfação alta ainda possa dar uma resposta errada.
+**6. Quando a LTN foi melhor?** Nos médios, a LTN teve seis acertos a mais. Nos difíceis, teve três a mais. Ela ajusta as 64 notas ao mesmo tempo. A função de perda combina a insatisfação das regras com uma penalidade para erros nas pistas. Mesmo uma nota alta pode levar a uma grade errada, como no tabuleiro 12.
 
-**7. Quando a LBM foi melhor?** Além do menor tempo médio, ela acertou seis pares que a LTN errou, todos difíceis. A energia é dez vezes a soma dos produtos dos complementos dos literais. Com bits, cada produto vale um exatamente quando a cláusula falha. Uma troca que diminui ou mantém a energia é aceita. Uma piora de tamanho ΔE é aceita com probabilidade exp(−ΔE/τ). No início isso permite sair de algumas configurações ruins. Com a queda da temperatura, a mesma piora se torna menos provável.
+**7. Quando a LBM foi melhor?** Foi mais rápida nas três dificuldades e acertou seis casos difíceis que a LTN errou. Cada cláusula violada acrescenta dez unidades à energia. A LBM aceita mudanças que mantêm ou diminuem essa energia. No início, pode aceitar uma piora para sair de uma situação ruim. Conforme a temperatura cai, isso fica menos provável.
 
-**8. Qual heurística teve o melhor desempenho?** Random ganhou no total com quatro acertos a mais e menos reparos. O sorteio pode escolher uma pista diferente daquela que aparece em mais conflitos. Participar de uma cláusula violada não prova que a pista esteja errada. Neste conjunto, todas as entradas vieram de grades válidas. Também há empates entre candidatas e poucas tentativas exigiram reparo. Esses dados não garantem vantagem de random em outros conjuntos.
+**8. Qual estratégia teve mais acertos?** Random acertou quatro vezes a mais no total. Uma pista pode aparecer em muitos conflitos mesmo estando correta. Sortear outra pista ajudou em alguns casos, mas só houve 27 oportunidades de reparo. O resultado pode mudar em outro conjunto de tabuleiros.
 
-**9. Quem aproveitou mais o reparo?** Com degree e greedy, a LTN recuperou seis tentativas cada vez e a LBM recuperou uma. Com random, os ganhos foram cinco para a LTN e seis para a LBM. Comparando a melhor versão de cada uma, houve empate no ganho absoluto de seis acertos. Proporcionalmente, a LTN recuperou 6 de 11 falhas, e a LBM, 6 de 20. Como a nova tentativa também muda a semente, parte da melhora pode vir da reinicialização.
+**9. Quem aproveitou mais o reparo?** Cada método ganhou seis acertos com sua melhor estratégia. A LTN recuperou 6 de 11 falhas e a LBM, 6 de 20. A recuperação proporcional foi maior na LTN. Como aumentamos a semente em uma unidade a cada nova tentativa, parte da melhora pode vir da mudança no ponto de partida.
 
 **10. A LBM gerou soluções a partir do vazio?** Sim. No tabuleiro 30 ela produziu duas grades válidas, uma para cada uma das sementes 0 e 1. Podemos conferir que até as primeiras linhas são diferentes.
 
@@ -196,11 +204,11 @@ O zero em R1 tem uma explicação importante. Na leitura final, o argmax sempre 
 
 Com a semente 2, a LBM deixou oito violações. Não havia pistas para relaxar. O exemplo ilustra tanto a geração a partir das regras quanto a possibilidade de a amostragem terminar sem encontrar uma configuração válida.
 
-**11. Quais são os limites?** A LTN pode esgotar os passos ainda com empates ou escolhas incompatíveis. A LBM pode esfriar antes de escapar de um mínimo local. O laço de MaxSAT do enunciado é heurístico e não demonstra que retirou o menor número possível de pistas. Nas 270 execuções da LBM com reparo, 39 terminaram com energia zero na base relaxada e ainda assim falharam na original. Contá-las como acertos mudaria a conclusão. Por fim, o tamanho 4×4 e o critério de dificuldade limitam o que podemos concluir sobre outros problemas.
+**11. Quais são os limites?** A LTN pode atingir o limite de passos antes de resolver. A LBM pode esfriar cedo demais. O reparo também pode liberar uma pista importante e terminar com uma solução que só funciona sem ela. Na execução original, isso aconteceu em 39 das 270 tentativas da LBM com reparo que avaliamos. Por isso, mesmo com energia zero, conferimos a grade contra a entrada original.
 
 ## 4. Trace de resolução
 
-Os três casos usam a LTN. Escolhemos o primeiro reparo bem-sucedido de cada heurística em um tabuleiro ainda não mostrado. Isso facilita acompanhar a correção. As falhas permanecem no [CSV completo](../results.csv). O zero na entrada significa casa vazia. As coordenadas começam em 1. A chamada 0 usa a semente indicada e a chamada 1 usa a seguinte. Cada tabela expansível mostra a satisfação antes do primeiro passo e após cada atualização. O traço indica que aquela chamada já terminou. Os valores sem arredondamento estão no [arquivo de rastros](../results.traces.json).
+Usamos três tabuleiros diferentes, um por estratégia. Zero representa uma casa vazia. A chamada 0 é a primeira tentativa. A chamada 1 é a nova tentativa depois de liberar uma pista. As tabelas expansíveis mostram a satisfação a cada passo. Os valores completos estão no [arquivo de rastros](../results.traces.json).
 
 ### 4.1 Tabuleiro 12 com degree e semente 0
 
@@ -336,7 +344,7 @@ Solução final após 1 reparo
 
 </details>
 
-Na primeira proposta, o 2 se repetiu nas duas pontas da segunda linha. A satisfação chegou a 0,80992 e sobraram seis violações. Depois de liberar a pista 1 da posição (3, 2), o modelo recolocou o 1 nessa casa e resolveu em 53 passos, com satisfação de 0,76697. Isso mostra por que a validação discreta é necessária.
+A primeira resposta repetiu o 2 na segunda linha, na segunda coluna e no bloco superior esquerdo. Cada repetição também deixou um número faltando. Isso explica as seis violações. Ao liberar o 1 da posição (3, 2), a LTN encontrou uma solução em mais 53 passos e recolocou o 1. A satisfação caiu de 0,80992 para 0,76697, mas a nova resposta passou em todas as regras.
 
 ### 4.2 Tabuleiro 24 com random e semente 0
 
@@ -608,7 +616,7 @@ Solução final após 1 reparo
 
 </details>
 
-O 1 apareceu duas vezes na primeira linha. Greedy testou as candidatas e liberou o 2 da posição (4, 3). O resultado final manteve esse 2 e corrigiu a primeira linha. Os 100 passos iniciais e os 64 seguintes contam como 164 passos da LTN e um reparo do MaxSAT.
+O 1 apareceu duas vezes na primeira linha. A única pista candidata era o 2 da posição (4, 3). Greedy liberou essa casa e a LTN recuperou o 2 na nova tentativa. Ao todo foram 100 passos iniciais, mais 64 depois do reparo.
 
 ## 5. Referências consultadas
 

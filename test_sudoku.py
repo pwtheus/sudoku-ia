@@ -123,14 +123,55 @@ class TestReparo(unittest.TestCase):
         kb = build_kb(EMPTY)
         failed = violated_clauses(board, kb)
         self.assertEqual(heuristic_degree(board, kb, failed), [(1, 1)])
-        scores = {}
-        for r, c in {(r, c) for i in failed for r, c, _, _ in kb[i]}:
-            trial = [row[:] for row in board]
-            trial[r-1][c-1] = 0
-            scores[r, c] = count_violations(trial, kb)
-        greedy = heuristic_greedy(board, kb, failed)
-        self.assertEqual(scores[greedy[0]], min(scores.values()))
+        self.assertEqual(heuristic_greedy(board, kb, failed), [(1, 1)])
         sample = heuristic_random(board, kb, failed, k=2, rng=Random(1))
         self.assertEqual(len(set(sample)), 2)
-        self.assertTrue(set(sample) <= scores.keys())
+        involved = {(r, c) for i in failed for r, c, _, _ in kb[i]}
+        self.assertTrue(set(sample) <= involved)
         self.assertEqual(board[0][0], 2)
+
+    def test_greedy_reavalia_conflitos(self):
+        from sudoku.maxsat_repair import heuristic_greedy, violated_clauses
+        # A primeira retirada já cobre os dois conflitos entre A e B.
+        a, b, c, d = [(1, j, 1, -1) for j in range(1, 5)]
+        clauses = [[a, b], [a, b], [c, d]]
+        board = [[1] * 4 for _ in range(4)]
+        failed = violated_clauses(board, clauses)
+        self.assertEqual(heuristic_greedy(board, clauses, failed, 2), [(1, 1), (1, 3)])
+        self.assertEqual(heuristic_greedy(EMPTY, clauses, failed), [])
+
+
+class TestExperimentos(unittest.TestCase):
+    def test_media_de_passos(self):
+        import pandas as pd
+        from sudoku.experiments import summarize
+        rows = pd.DataFrame(dict(method=["lbm"] * 3, heuristic=["-"] * 3,
+                                 difficulty=["easy", "easy", "hard"],
+                                 solved=[True, False, False], time=[1, 3, 4],
+                                 iters=[10, 100, 100], n_viol=[0, 2, 3], n_repairs=[0, 0, 0]))
+        summary = summarize(rows)
+        easy = summary.loc[("lbm", "-", "easy")]
+        self.assertEqual(easy["iters"], 10)
+        self.assertEqual(easy["solved"], 0.5)
+        self.assertEqual(easy["time"], 2)
+        self.assertTrue(pd.isna(summary.loc[("lbm", "-", "hard"), "iters"]))
+        self.assertEqual(rows["iters"].tolist(), [10, 100, 100])
+
+    def test_lbm_sem_historico_detalhado(self):
+        from sudoku.lbm_solver import LogicalBoltzmannMachine
+        lbm = LogicalBoltzmannMachine(build_kb(EMPTY))
+        for steps in (0, 20):
+            full = lbm.solve(EMPTY, n_restarts=2, n_steps=steps)
+            short = lbm.solve(EMPTY, n_restarts=2, n_steps=steps, keep_trace=False)
+            self.assertEqual(short["trace"], [])
+            self.assertEqual(short["iters"], 2 * steps)
+            for key in ("board", "iters", "energy", "n_viol", "converged"):
+                self.assertEqual(short[key], full[key])
+
+    def test_ltn_sem_historico_detalhado(self):
+        from sudoku.ltn_solver import solve
+        full = solve(EMPTY, max_iter=4)
+        short = solve(EMPTY, max_iter=4, keep_trace=False)
+        self.assertEqual(short["trace"], [])
+        for key in ("board", "iters", "sat", "n_viol", "converged"):
+            self.assertEqual(short[key], full[key])

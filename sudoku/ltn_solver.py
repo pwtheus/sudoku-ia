@@ -83,7 +83,7 @@ def extract_solution(model, board):
 
 
 def solve(board, max_iter=2000, lr=1e-2, lambda_prefilled=10.0, seed=0,
-          *, deadline=None):
+          *, deadline=None, keep_trace=True):
     clauses = build_kb(board)
     model = LTNSudoku()
     # Sem ruído inicial, os quatro números de uma célula vazia empatam.
@@ -94,7 +94,8 @@ def solve(board, max_iter=2000, lr=1e-2, lambda_prefilled=10.0, seed=0,
     previous = None
     for step in range(max_iter + 1):
         sat = satisfaction(model)
-        trace.append((step, sat.item()))
+        if keep_trace:
+            trace.append((step, sat.item()))
         candidate = extract_solution(model, board)
         if candidate != previous:
             violations = count_violations(candidate, clauses)

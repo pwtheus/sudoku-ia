@@ -1,15 +1,4 @@
-"""Laço de reparo inspirado em MaxSAT (raciocínio simbólico sobre a KB).
-
-Uso:
-    from .maxsat_repair import repair
-    result = repair(
-        board     = [[1,0,0,0],[0,0,4,0],[0,3,0,0],[0,0,0,2]],
-        solver_fn = lambda b: ltn_solve(b, max_iter=500),
-        clauses   = build_kb(board),
-        heuristic = 'degree',    # 'degree' | 'random' | 'greedy'
-        max_iter  = 10,
-    )
-"""
+"""Reparo inspirado em MaxSAT. As pistas originais valem na conferência final."""
 from __future__ import annotations
 import copy
 import random
@@ -67,23 +56,22 @@ def heuristic_random(board, clauses, violadas, k=1, rng=None):
     return (rng or random).sample(cells, min(k, len(cells)))
 
 
-def heuristic_greedy(board, clauses, violadas, k=1, *, proposal=None):
-    candidates = list(_degrees(board, clauses, violadas))
-    trial = copy.deepcopy(board if proposal is None else proposal)
+def heuristic_greedy(board, clauses, violadas, k=1):
+    """Testa cada retirada. Uma cláusula com casa livre fica pendente."""
+    conflicts = [_cells_of_clause(clauses[i]) for i in violadas]
     chosen = []
-    for _ in range(min(k, len(candidates))):
-        def remaining(cell):
-            r, c = cell
-            old = trial[r - 1][c - 1]
-            trial[r - 1][c - 1] = 0
-            score = count_violations(trial, clauses)
-            trial[r - 1][c - 1] = old
-            return score
 
-        r, c = min(candidates, key=remaining)
-        trial[r - 1][c - 1] = 0
-        candidates.remove((r, c))
-        chosen.append((r, c))
+    def remaining(cell):
+        return sum(cell not in cells for cells in conflicts)
+
+    for _ in range(k):
+        candidates = dict.fromkeys((r, c) for cells in conflicts for r, c in cells
+                                   if board[r - 1][c - 1])
+        if not candidates:
+            break
+        best = min(candidates, key=remaining)
+        chosen.append(best)
+        conflicts = [cells for cells in conflicts if best not in cells]
     return chosen
 
 
@@ -107,11 +95,7 @@ def repair(board, solver_fn, clauses=None, heuristic="degree",
         reset = []
         expired = deadline is not None and time.perf_counter() >= deadline
         if failed and step < max_iter and not expired:
-            options = {}
-            if heuristic == "random":
-                options["rng"] = rng
-            if heuristic == "greedy":
-                options["proposal"] = proposed
+            options = {"rng": rng} if heuristic == "random" else {}
             reset = select(working, clauses, failed, k_reset, **options)
         history.append(dict(iter=step, n_viol=len(failed), reset_cells=reset,
                             board=proposed, trace=result.get("trace", []),

@@ -32,7 +32,8 @@ class LogicalBoltzmannMachine:
         return sum(self.clause_violation(x, i) > 0 for i in range(len(self.clauses)))
 
     def sample(self, x_init, n_steps=20_000, tau_init=5.0, tau_final=0.05,
-               rng=None, *, free=None, deadline=None):
+               rng=None, *, free=None, deadline=None, keep_trace=True):
+        """Sem o histórico completo, devolve só o último passo para a contagem."""
         rng = np.random.default_rng(rng)
         x = np.asarray(x_init, dtype=int).tolist()
         if free is None:
@@ -42,12 +43,14 @@ class LogicalBoltzmannMachine:
                 for clause in self._clause_idx]
         violations = hits.count(0)
         best, minimum = x.copy(), violations
-        trace = [(0, self.lam * violations, violations)]
+        trace = [(0, self.lam * violations, violations)] if keep_trace else []
+        step = 0
         tau = tau_init
         cooling = (tau_final / tau_init) ** (1 / max(1, n_steps - 1))
-        for step in range(1, n_steps + 1):
+        while step < n_steps:
             if not minimum or not len(free) or (deadline and time.perf_counter() >= deadline):
                 break
+            step += 1
             i = free[rng.integers(len(free))]
             flip = 1 - 2 * x[i]
             delta = 0
@@ -60,27 +63,35 @@ class LogicalBoltzmannMachine:
                 violations += delta
                 if violations < minimum:
                     best, minimum = x.copy(), violations
-            trace.append((step, self.lam * violations, violations))
+            if keep_trace:
+                trace.append((step, self.lam * violations, violations))
             tau *= cooling
+        if not keep_trace:
+            trace.append((step, self.lam * violations, violations))
         return np.array(best), self.lam * minimum, trace
 
-    def solve(self, board, n_restarts=3, n_steps=20_000, seed=0, *, deadline=None):
+    def solve(self, board, n_restarts=3, n_steps=20_000, seed=0, *, deadline=None,
+              keep_trace=True):
         rng = np.random.default_rng(seed)
         free = np.flatnonzero(np.repeat(np.asarray(board).ravel() == 0, N)).tolist()
         trace = []
+        total_steps = 0
         best_energy = math.inf
         for restart in range(n_restarts):
             initial = board_to_state(board, rng=rng)
             x, energy, steps = self.sample(initial, n_steps, tau_init=self.lam,
-                                            rng=rng, free=free, deadline=deadline)
-            trace.extend((restart, *s) for s in steps)
+                                           rng=rng, free=free, deadline=deadline,
+                                           keep_trace=keep_trace)
+            total_steps += steps[-1][0]
+            if keep_trace:
+                trace.extend((restart, *s) for s in steps)
             if energy < best_energy:
                 best, best_energy = x, energy
             if best_energy == 0 or not free or (deadline and time.perf_counter() >= deadline):
                 break
         return dict(x=best, board=state_to_board(best, board), energy=best_energy,
                     n_viol=self.n_violations(best), trace=trace,
-                    iters=len(trace) - restart - 1, converged=best_energy == 0)
+                    iters=total_steps, converged=best_energy == 0)
 
 
 def board_to_state(board, noise=0.1, rng=None):
