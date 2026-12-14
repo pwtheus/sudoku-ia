@@ -32,3 +32,45 @@ class TestKB(unittest.TestCase):
         for board in ([], [[0] * 3] * 4, [[5] * 4] * 4, [[1.5] * 4] * 4):
             with self.assertRaises(ValueError):
                 build_kb(board)
+
+
+class TestSolvers(unittest.TestCase):
+    def test_ltn_gradiente(self):
+        import torch
+        from sudoku.ltn_solver import LTNSudoku, ltn_loss, satisfaction
+        model = LTNSudoku()
+        loss = ltn_loss(model, VALID)
+        loss.backward()
+        grad = model.x_tensor.grad
+        self.assertTrue(torch.isfinite(grad).all())
+        self.assertLess(grad[0, 0, 0].item(), 0)
+        with torch.no_grad():
+            mask = torch.tensor(VALID).unsqueeze(-1) == torch.arange(1, 5)
+            model.x_tensor.copy_(torch.where(mask, 15.0, -15.0))
+            self.assertGreater(satisfaction(model).item(), 0.99)
+
+    def test_energia(self):
+        from sudoku.lbm_solver import LogicalBoltzmannMachine, board_to_state
+        m = LogicalBoltzmannMachine(build_kb(VALID))
+        x = board_to_state(VALID)
+        self.assertEqual(m.energy(x), 0)
+        x[0] = 0
+        self.assertEqual(m.n_violations(x), 5)
+        self.assertEqual(m.energy(x), 50)
+        x[0] = 1
+        y, energy, trace = m.sample(1 - x, n_steps=200, rng=17)
+        self.assertEqual(energy, m.energy(y))
+        self.assertEqual(energy, min(e for _, e, _ in trace))
+
+    def test_solvers(self):
+        from sudoku.lbm_solver import LogicalBoltzmannMachine
+        from sudoku.ltn_solver import solve
+        board = [row[:] for row in VALID]
+        board[0][1] = 0
+        kb = build_kb(board)
+        for result in (solve(board, max_iter=150, lr=0.15),
+                       LogicalBoltzmannMachine(kb).solve(board, n_steps=500)):
+            self.assertEqual(result["board"], VALID)
+            self.assertEqual(len(result["trace"]), result["iters"] + 1)
+            self.assertTrue(result["converged"])
+        self.assertEqual(board[0][1], 0)
