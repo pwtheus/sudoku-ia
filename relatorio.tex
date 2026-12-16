@@ -1,0 +1,259 @@
+% Relatório no estilo SBC (emulado): A4, Times 12 pt, coluna única, sem numeração de página.
+% Para usar o modelo oficial, troque o preâmbulo por \usepackage{sbc-template} e mantenha o corpo.
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+% sem babel nem padroes de hifenizacao em portugues neste ambiente: hifenizacao desativada e rotulos manuais
+\usepackage{mathptmx}
+\usepackage[left=2.5cm,right=2.5cm,top=2.3cm,bottom=2.3cm]{geometry}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf,labelsep=period,skip=4pt]{caption}
+\usepackage[hyphens]{url}
+\usepackage{multirow}
+
+\makeatletter
+\AtBeginDocument{\language=\l@nohyphenation \tolerance=1500 \emergencystretch=3em \renewcommand{\tablename}{Tabela}\renewcommand{\refname}{Referências}}
+\makeatother
+\pagestyle{empty}
+\setlength{\parindent}{1.0cm}
+\setlength{\parskip}{0pt}
+\renewcommand{\baselinestretch}{1.0}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{9pt plus 2pt minus 2pt}{4pt}{\normalfont\normalsize\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{6pt plus 2pt minus 1pt}{3pt}{\normalfont\normalsize\bfseries}}
+\makeatother
+
+\newcommand{\LTN}{\textsc{ltn}}
+\newcommand{\LBM}{\textsc{lbm}}
+
+\begin{document}
+
+\begin{center}
+{\fontsize{16}{19}\selectfont\bfseries Raciocínio em NeSy AI: Sudoku 4$\times$4\\ com LTN, LBM e MaxSAT\par}
+\vspace{8pt}
+{\bfseries Camila dos Santos Soares, Daniel Nunes Santos, José Eduardo Araujo Costa Melo,\\ Nicoly Lima de Souza, Pedro Matheus Melo Pereira, Pedro Vinícius Díaz de Alencar\par}
+\vspace{3pt}
+{\small\itshape Fundamentos de Inteligência Artificial (Prof. Edjard Mota) --- ICOMP/UFAM\\
+Repositório: \texttt{https://github.com/pwtheus/sudoku-ia}\par}
+\end{center}
+\vspace{4pt}
+
+\begin{center}\begin{minipage}{0.93\textwidth}\small
+\noindent\textbf{Resumo.} Implementamos e comparamos três formas de raciocinar sobre a mesma base de conhecimento (KB) do Sudoku 4$\times$4: Logic Tensor Networks (LTN, raciocínio por gradiente), uma Logical Boltzmann Machine (LBM, raciocínio por amostragem com \emph{simulated annealing}) e um laço de reparo inspirado em MaxSAT, com as heurísticas \emph{degree}, \emph{random} e \emph{greedy}, que relaxa pistas. Em 30 tabuleiros (10 fáceis, 10 médios, 10 difíceis) e três sementes, a LTN acertou 79 das 90 execuções e a LBM, 70. Nos 64 pares em que ambas acertaram, a LBM foi cerca de oito vezes mais rápida. O reparo acrescentou seis acertos a cada método com a sua melhor heurística. Respondemos às cinco perguntas de comparação par a par exigidas pelo enunciado.
+
+\medskip
+\noindent\textbf{Abstract.} We implement and compare three ways of reasoning over the same Sudoku 4$\times$4 knowledge base: Logic Tensor Networks (gradient-based), a Logical Boltzmann Machine (sampling by simulated annealing) and a MaxSAT-inspired repair loop with three heuristics (degree, random, greedy) that relaxes clues. On 30 boards and three seeds, LTN solved 79 of 90 runs and LBM 70. On the 64 pairs solved by both, LBM was about eight times faster. Repair added six solved runs to each method with its best heuristic.
+\end{minipage}\end{center}
+
+\section{Introdução}
+O Sudoku é um exemplo clássico de raciocínio em IA neurossimbólica: as regras são lógicas, mas o espaço de busca pode ser explorado por métodos numéricos. Este trabalho resolve o Sudoku 4$\times$4 por três mecanismos sobre uma única KB proposicional: (i) a LTN \cite{badreddine2022}, que relaxa a lógica em graus de verdade e a otimiza por gradiente; (ii) a LBM \cite{tran2026}, que estende uma RBM \cite{hinton2002}, converte cada cláusula em um termo de energia e amostra configurações de uma distribuição de Boltzmann; e (iii) um laço de reparo inspirado em MaxSAT, que, quando o solver fica preso, escolhe quais pistas relaxar e o invoca de novo. A seção~\ref{sec:metodos} descreve os métodos, a seção~\ref{sec:protocolo} o protocolo, e as seções~\ref{sec:res}--\ref{sec:disc} apresentam os resultados, a comparação par a par e a discussão. O detalhamento completo e os rastros integrais estão em \texttt{docs/ANALISE.md}.
+
+\section{Formulação e métodos}\label{sec:metodos}
+
+\subsection{Base de conhecimento}
+Para cada $(r,c,k)\in\{1..4\}^3$, a variável $x_{r,c,k}$ afirma que a célula $(r,c)$ contém $k$: são 64 variáveis. A regra \emph{exatamente um} é aplicada a quatro tipos de grupo: as células (R1), cada número em cada linha (R2), em cada coluna (R3) e em cada bloco 2$\times$2 (R4). Cada um dos 16 grupos de uma regra gera uma cláusula \emph{pelo menos um} (4 literais) e $\binom{4}{2}=6$ cláusulas binárias \emph{no máximo um}, ou seja, $4\times16\times7=448$ cláusulas (64 de tamanho 4 e 384 binárias, sem remover duplicatas). A regra R5 acrescenta uma cláusula unitária por pista. A KB é gerada por programa e exportável em DIMACS.
+
+\subsection{LTN: raciocínio por diferenciação}
+Os graus de verdade são $\hat x_{r,c,k}=\sigma(\theta_{r,c,k})$, com $\theta\in\mathbb{R}^{4\times4\times4}$. Para um grupo com graus $a_1,\dots,a_4$ usamos
+\[
+\varphi(a)=\Bigl[1-\prod_{i}(1-a_i)\Bigr]\cdot\prod_{i<j}(1-a_i a_j),
+\]
+isto é, OU probabilístico para \emph{pelo menos um} e t-norma produto para os pares proibidos. Cada regra agrega seus 16 grupos com o quantificador universal $\mathrm{pMeanError}$ ($p=2$) e a satisfação global é $\mathrm{SatAgg}(R_1,\dots,R_4)$, ambos do LTNtorch \cite{ltntorch}. A perda é
+\[
+\mathcal{L}=1-\mathrm{SatAgg}(R_1,R_2,R_3,R_4)+\lambda\sum_{(r,c):\,T_{r,c}=k^*\neq0}\bigl(1-\hat x_{r,c,k^*}\bigr)^2,\qquad \lambda=10 .
+\]
+Em vez dos operadores \texttt{ltn.Exists}/\texttt{ltn.Forall} aninhados do exemplo do enunciado, usamos essa forma tensorizada, mais rápida; do LTNtorch usamos apenas os agregadores. Otimizamos com Adam (taxa 0,15, no máximo 100 passos), com $\theta$ inicializado por $\mathcal{N}(0,0{,}15^2)$ a partir da semente (com $\theta=0$, os quatro números de uma célula vazia empatam). A cada passo decodificamos $k^*=\arg\max_k\hat x_{r,c,k}$, preservando as pistas, e paramos se a grade não viola nenhuma cláusula.
+
+\subsection{LBM: raciocínio por amostragem}
+Cada cláusula $C_i$ vira $\phi_i(x)=\prod_{\ell\in C_i}(1-\mathrm{val}_x(\ell))$, que vale 0 se satisfeita e 1 se violada para $x\in\{0,1\}^{64}$, e a energia é $E(x)=\lambda\sum_i\phi_i(x)$ com $\lambda=10$. A distribuição $p(x)\propto e^{-E(x)}$ concentra massa nas configurações que satisfazem a KB. A inferência é por \emph{simulated annealing} (Metropolis--Hastings): a cada proposta inverte-se um bit livre, aceito com probabilidade $\min\{1,e^{-\Delta E/\tau}\}$, com $\tau$ decaindo geometricamente de 10 a 0,05 em 3\,500 propostas e até duas reinicializações. Os bits das células com pista ficam fixos e o estado inicial é a grade em \emph{one-hot} com ruído de Bernoulli (0,1) nas células livres. O $\Delta E$ é incremental, pois só as cláusulas que contêm o bit mudam. Nossa LBM usa somente a energia lógica sobre as 64 unidades visíveis, sem unidades ocultas nem pesos aprendidos.
+
+\emph{Por que é generativa.} Como $p(x)\propto e^{-E(x)}$ define uma distribuição de probabilidade sobre grades completas, amostrar dela \emph{gera} soluções: não há uma saída única a recuperar, e sementes diferentes podem produzir grades válidas diferentes, inclusive a partir de um tabuleiro vazio (seção~\ref{sec:disc}). Isso a distingue da LTN, que ajusta uma única grade de graus de verdade.
+
+\subsection{Reparo inspirado em MaxSAT}
+R1--R4 são \emph{hard} e as pistas R5 são \emph{soft}. O laço resolve o tabuleiro, calcula as cláusulas violadas pela proposta contra a KB original, escolhe uma pista (uma por vez) por uma heurística, apaga-a e resolve de novo, com a semente incrementada, até 3 reparos. É uma busca local, não um solver MaxSAT exato; para o uso de MaxSAT como retorno em Sudoku, ver \cite{orvalho2026}. As heurísticas, restritas a pistas que aparecem em cláusulas violadas, são: \emph{degree}, a pista presente em mais cláusulas violadas \cite{morris1993,dechter2003}; \emph{random}, uma pista sorteada \cite{selman1994}; e \emph{greedy}, a retirada que deixa menos conflitos \cite{cai2020}. O sucesso é sempre medido contra a KB original, e portanto a grade final precisa respeitar todas as pistas, inclusive a liberada.
+
+\section{Protocolo experimental}\label{sec:protocolo}
+O benchmark tem 30 tabuleiros, gerados a partir de uma grade correta por troca de números e permutação de linhas e colunas sem quebrar os blocos, com números depois escondidos. Os fáceis têm 10 pistas, os médios 6 e os difíceis 3, exceto o último, que é vazio; a posição das pistas e a existência de mais de uma solução também influenciam a dificuldade. Cada tabuleiro roda com as sementes 0, 1 e 2 (30 tentativas por dificuldade e método), com LTN e LBM na mesma semente. O limite é 120 s por execução. As métricas são taxa de solução (grade com zero violações e todas as pistas originais), tempo médio, passos até resolver (apenas nos acertos), violações residuais e número de reparos. Um passo da LTN é uma atualização do Adam; na LBM é uma proposta de inversão. Os tempos dependem da máquina.
+
+\section{Resultados}\label{sec:res}
+A Tabela~\ref{tab:base} mostra os métodos sem reparo e a Tabela~\ref{tab:rep} acrescenta o reparo. Os tempos com reparo ficam entre 0,025 e 0,133 s para a LTN e entre 0,003 e 0,038 s para a LBM, e crescem com a dificuldade.
+
+\begin{table}[!htb]
+\centering\small
+\caption{LTN e LBM sem reparo (médias de 30 tentativas por linha).}\label{tab:base}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Dificuldade & Método & Acertos & Tempo (s) & Passos & Violações\\
+\midrule
+\multirow{2}{*}{Fácil}   & LTN & 30/30 & 0,02990 & 16,43 & 0,00\\ & LBM & 30/30 & 0,00351 & 263,60 & 0,00\\
+\midrule
+\multirow{2}{*}{Médio}   & LTN & 29/30 & 0,06087 & 41,48 & 0,20\\ & LBM & 23/30 & 0,01441 & 1464,74 & 1,47\\
+\midrule
+\multirow{2}{*}{Difícil} & LTN & 20/30 & 0,10476 & 65,40 & 2,20\\ & LBM & 17/30 & 0,02240 & 2580,47 & 2,47\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!htb]
+\centering\small
+\caption{Reparo MaxSAT: acertos de 30 / violações residuais / reparos médios.}\label{tab:rep}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Método & Fácil & Médio & Difícil\\
+\midrule
+LTN (sem reparo)    & 30 / 0,00 / 0,00 & 29 / 0,20 / 0,00 & 20 / 2,20 / 0,00\\
+LTN + degree  & 30 / 0,00 / 0,00 & 30 / 0,00 / 0,03 & 25 / 0,87 / 0,27\\
+LTN + random  & 30 / 0,00 / 0,00 & 30 / 0,00 / 0,03 & 24 / 0,93 / 0,27\\
+LTN + greedy  & 30 / 0,00 / 0,00 & 30 / 0,00 / 0,03 & 25 / 0,90 / 0,27\\
+\midrule
+LBM (sem reparo)    & 30 / 0,00 / 0,00 & 23 / 1,47 / 0,00 & 17 / 2,47 / 0,00\\
+LBM + degree  & 30 / 0,00 / 0,00 & 24 / 0,30 / 0,43 & 17 / 1,90 / 0,60\\
+LBM + random  & 30 / 0,00 / 0,00 & 29 / 0,07 / 0,30 & 17 / 1,40 / 0,53\\
+LBM + greedy  & 30 / 0,00 / 0,00 & 24 / 0,27 / 0,40 & 17 / 1,47 / 0,57\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Agregando as 180 tentativas de cada heurística (90 com LTN e 90 com LBM), \emph{degree} acertou 156 com 40 reparos, \emph{random} 160 com 34 e \emph{greedy} 156 com 38. Os reparos foram raros, já que na maioria das tentativas a primeira resposta estava correta ou nenhuma pista participava dos conflitos. A Tabela~\ref{tab:rep} e a agregação acima vêm da execução original; depois dela corrigimos o \emph{greedy} (uma regra que depende de uma célula liberada fica pendente), e com uma retirada por vez ele passou a escolher a mesma célula que o \emph{degree}. Assim, as diferenças entre as duas heurísticas nas tabelas refletem a versão anterior.
+
+\section{Comparação direta LTN $\times$ LBM}\label{sec:comp}
+Todas as comparações usam o mesmo tabuleiro e a mesma semente, sem reparo (90 pares).
+
+\paragraph{P1. As soluções foram idênticas?} A Tabela~\ref{tab:diff} traz o número de células que diferem entre as duas grades e o desfecho do par: V (ambas acertaram), L (só a LTN), B (só a LBM) e F (ambas falharam). Nos tabuleiros 1--10 as grades foram idênticas e válidas nas três sementes. Em 50 dos 90 pares as grades foram iguais; em outros 14, as duas eram válidas e diferentes (por exemplo, 12 células no tabuleiro 25, semente 0). Comparar com um único gabarito descartaria uma solução correta.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Células diferentes entre as grades de LTN e LBM, por tabuleiro (colunas) e semente $s$ (linhas). Tabuleiros 1--10: 0V em todas as sementes.}\label{tab:diff}
+\setlength{\tabcolsep}{2.6pt}\footnotesize
+\begin{tabular}{@{}l*{10}{r}@{}}
+\toprule
+Tab. & 11 & 12 & 13 & 14 & 15 & 16 & 17 & 18 & 19 & 20\\
+\midrule
+$s{=}0$ & 2L & 7F & 0V & 0V & 0V & 0V & 0V & 0V & 0V & 0V\\
+$s{=}1$ & 0V & 3L & 4V & 4V & 2L & 4V & 2L & 2L & 0V & 0V\\
+$s{=}2$ & 4V & 0V & 0V & 4V & 0V & 5L & 0V & 0V & 4V & 0V\\
+\midrule
+Tab. & 21 & 22 & 23 & 24 & 25 & 26 & 27 & 28 & 29 & 30\\
+\midrule
+$s{=}0$ & 8V & 2L & 6B & 9B & 12V & 13L & 6B & 10V & 9F & 10V\\
+$s{=}1$ & 4L & 7L & 8V & 12L & 6B & 8F & 0V & 8F & 0V & 15B\\
+$s{=}2$ & 8L & 4V & 8V & 8V & 0V & 6L & 10B & 7L & 5L & 16F\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{P2. Qual convergiu primeiro?} A LBM, em todas as dificuldades. Nos 64 pares em que ambas acertaram (30 fáceis, 23 médios, 11 difíceis), o tempo médio foi de 0,02990 s (LTN) contra 0,00351 s (LBM) nos fáceis, 0,05939 contra 0,00880 nos médios e 0,09845 contra 0,01156 nos difíceis; no geral, 0,05228 contra 0,00680 s. Incluindo as falhas, as médias são 65,18 e 13,44 ms. A razão LTN/LBM fica entre 6,8 e 8,5, e os dois métodos ficam cerca de 3,3 vezes mais lentos do fácil ao difícil. A LBM atualiza só as cláusulas afetadas por um bit, enquanto a LTN recalcula todas as regras e seus gradientes a cada passo.
+
+\paragraph{P3. Estabilidade.} Calculamos a variância amostral entre as três sementes de cada tabuleiro e tiramos a média das 30 variâncias (Tabela~\ref{tab:var}). A LTN acertou nas três sementes em 21 tabuleiros e a LBM, em 17. Como mais de uma grade pode ser válida, a última coluna separa variações entre respostas corretas das falhas. A variância absoluta do tempo é maior na LTN, em parte porque o seu tempo médio é maior.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Variabilidade entre as sementes (média das variâncias dos 30 tabuleiros).}\label{tab:var}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Método & Var. tempo (s$^2$) & Var. violações & Grades distintas & $\geq2$ válidas distintas\\
+\midrule
+LTN & 0,00059535 & 4,80 & 16/30 & 14/30\\
+LBM & 0,00009749 & 6,40 & 19/30 & 9/30\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{P4. Qualidade e concordância.} A Tabela~\ref{tab:conc} é a matriz de concordância. Nos 64 pares em que ambas acertaram, as soluções são igualmente válidas (zero violações, todas as pistas respeitadas), ainda que não necessariamente iguais. Quando uma falhou, a outra falhou junto em apenas 5 dos 26 pares com falha (tabuleiro, semente): (12,0), (26,1), (28,1), (29,0) e (30,2). Em 21 pares só uma acertou, e portanto as falhas são em grande parte distintas.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Matriz de concordância (pares tabuleiro $\times$ semente).}\label{tab:conc}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & LBM acertou & LBM falhou & Total\\
+\midrule
+LTN acertou & 64 & 15 & 79\\
+LTN falhou  & 6 & 5 & 11\\
+Total & 70 & 20 & 90\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{P5. Padrão de erro.} A Tabela~\ref{tab:regras} conta cláusulas violadas, não tabuleiros. A LTN, nas 11 falhas, distribuiu as violações igualmente entre linhas, colunas e blocos (24 cada). A LBM, nas 20 falhas, errou mais colunas (50) e linhas (46) que blocos (22). R1 e R5 ficam em zero por construção: a decodificação por \emph{argmax} escolhe um único número por célula e as pistas são preservadas. A amostra é pequena para afirmar que a LBM tem dificuldade específica com colunas. O padrão sugere que a LTN, que otimiza as quatro regras em conjunto, falha de modo mais uniforme, enquanto a LBM, que aceita ou rejeita inversões isoladas de bits, pode parar em mínimos que deixam repetições, sobretudo em linhas e colunas; é uma hipótese, que não testamos.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Cláusulas violadas por regra nas tentativas com erro (sem reparo).}\label{tab:regras}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Método & Tentativas com erro & R1 & R2 & R3 & R4 & R5\\
+\midrule
+LTN & 11 & 0 & 24 & 24 & 24 & 0\\
+LBM & 20 & 0 & 46 & 50 & 22 & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Rastro de resolução}\label{sec:trace}
+A Tabela~\ref{tab:trace} resume três casos completos do laço de reparo com a LTN (semente 0), um por heurística; os valores de satisfação a cada passo estão no \texttt{docs/ANALISE.md}. Conferimos que o código entregue reproduz esses três rastros (violações, passos e grades). No tabuleiro 12 (\emph{degree}), a primeira proposta repetiu o 2 na linha 2, na coluna 2 e no bloco superior esquerdo, com seis violações. O MaxSAT liberou o 1 de $(3,2)$ e a nova tentativa, em 53 passos, recolocou o 1 e satisfez todas as regras (a satisfação final caiu de 0,8099 para 0,7670, mas a grade é válida).
+
+\begin{table}[!htb]
+\centering\small
+\caption{Três casos de reparo com a LTN. Cada chamada resolve o tabuleiro relaxado; o número entre parênteses é o valor da pista liberada.}\label{tab:trace}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rllcccc@{}}
+\toprule
+Tab. & Heurística & Pistas & Chamada 0 (passos / viol.) & Pista liberada & Chamada 1 (passos / viol.) & Total\\
+\midrule
+12 & degree & 6 & 100 / 6 & $(3,2)$ (1) & 53 / 0 & 153\\
+24 & random & 3 & 100 / 6 & $(2,4)$ (3) & 96 / 0 & 196\\
+27 & greedy & 3 & 100 / 6 & $(4,3)$ (2) & 64 / 0 & 164\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!htb]
+\centering\small
+\caption{Tabuleiro 12 (\emph{degree}, semente 0), por linha.}\label{tab:b12}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}ccc@{}}
+\toprule
+Entrada & 1.ª proposta (6 viol.) & Após o reparo (0 viol.)\\
+\midrule
+\texttt{0 0 3 0} & \texttt{1 2 3 4} & \texttt{1 4 3 2}\\
+\texttt{0 0 0 0} & \texttt{2 4 1 2} & \texttt{2 3 1 4}\\
+\texttt{4 1 2 3} & \texttt{4 1 2 3} & \texttt{4 1 2 3}\\
+\texttt{3 0 0 0} & \texttt{3 2 4 1} & \texttt{3 2 4 1}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussão}\label{sec:disc}
+\paragraph{Quando cada método foi melhor.} A LTN teve seis acertos a mais nos médios e três nos difíceis; uma hipótese é que ajustar as 64 notas ao mesmo tempo, com o gradiente de todas as regras, ajuda quando há mais células livres. A LBM foi mais rápida nas três dificuldades e acertou seis casos difíceis que a LTN errou. Em ambos, uma nota ou energia boa não garante uma grade válida: no tabuleiro 12, a LTN chegou a satisfação 0,81 com seis violações.
+
+\paragraph{Reparo e heurísticas.} A \emph{random} somou quatro acertos a mais (160 contra 156), mas houve poucas oportunidades de reparo, e o resultado pode mudar em outro conjunto de tabuleiros. Com a melhor heurística, cada método ganhou seis acertos: a LTN recuperou 6 de 11 falhas e a LBM, 6 de 20. Como a semente muda a cada nova tentativa, parte da melhora pode vir do novo ponto de partida, e não só da pista liberada.
+
+\paragraph{Geração a partir do vazio.} No tabuleiro 30, sem pistas, a LBM produziu duas grades válidas e distintas (sementes 0 e 1, cujas primeiras linhas são \texttt{2 3 1 4} e \texttt{3 1 2 4}); com a semente 2, terminou com oito violações. O exemplo ilustra a geração a partir das regras e a possibilidade de a amostragem não achar uma configuração válida.
+
+\paragraph{Limites.} A LTN pode esgotar os passos antes de resolver e a LBM pode esfriar cedo demais. O reparo pode liberar uma pista importante e levar a uma grade que só funciona sem ela: na execução original, isso ocorreu em 39 das 270 tentativas da LBM com reparo avaliadas, e por isso conferimos a grade final contra a entrada original. Outras ressalvas: o benchmark tem só 30 tabuleiros; a divisão por número de pistas é uma aproximação da dificuldade; os hiperparâmetros foram escolhidos à mão para cada método; e os tempos dependem da máquina.
+
+\section{Conclusão}
+Sobre uma mesma KB de 448 cláusulas mais as pistas, a LTN resolveu mais tabuleiros e a LBM resolveu mais rápido, com falhas em boa parte distintas (apenas 5 pares com falha conjunta), o que sugere complementaridade. O reparo inspirado em MaxSAT recuperou parte das falhas de ambos, mas só pôde atuar em poucas execuções. A LBM, por ser um modelo de energia, gera grades diferentes conforme a semente, inclusive a partir do vazio. Como trabalho futuro, indicamos repetir os experimentos com mais tabuleiros, ajustar os hiperparâmetros de forma equivalente nos dois métodos e usar um solver MaxSAT exato como referência para o reparo.
+
+\begin{thebibliography}{9}\small\setlength{\itemsep}{0pt}
+\bibitem{badreddine2022} Badreddine, S. et al. (2022). Logic Tensor Networks. \emph{Artificial Intelligence}, 303.
+\bibitem{cai2020} Cai, S. e Lei, Z. (2020). Tailored Local Search for SATLike. \emph{AAAI}.
+\bibitem{dechter2003} Dechter, R. (2003). \emph{Constraint Processing}. Morgan Kaufmann.
+\bibitem{hinton2002} Hinton, G. (2002). Training products of experts by minimizing contrastive divergence. \emph{Neural Computation}, 14(8).
+\bibitem{morris1993} Morris, P. (1993). The Breakout Method. \emph{AAAI}.
+\bibitem{orvalho2026} Orvalho, P., Alenyà, G. e Manyà, F. (2026). MaxSAT-Based Feedback for Sudoku. \emph{arXiv}.
+\bibitem{selman1994} Selman, B., Kautz, H. e Cohen, B. (1994). Noise Strategies for Local Search. \emph{AAAI}.
+\bibitem{tran2026} Tran, S., Mota, E. e d'Avila Garcez, A. (2026). Reasoning in Neurosymbolic AI: Logical Boltzmann Machines.
+\bibitem{ltntorch} LTNtorch. \texttt{https://github.com/logictensornetworks/ltn}.
+\end{thebibliography}
+
+\end{document}
