@@ -1,4 +1,4 @@
- Sudoku 4×4 com LTN, LBM e MaxSAT
+# Sudoku 4×4 com LTN, LBM e MaxSAT
 
 Trabalho 3 de Fundamentos de IA, ICOMP/UFAM. Professor Edjard Mota.
 
