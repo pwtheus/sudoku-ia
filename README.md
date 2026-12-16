@@ -2,7 +2,7 @@
 
 Trabalho 3 de Fundamentos de IA, ICOMP/UFAM. Professor Edjard Mota.
 
-**Equipe** — Camila dos Santos, Daniel Nunes Santos, José Eduardo Araujo Costa Melo, Nicoly Lima de Souza, Pedro Matheus Melo Pereira e Pedro Vinícius Díaz de Alencar.
+**Equipe** — Camila dos Santos Soares, Daniel Nunes Santos, José Eduardo Araujo Costa Melo, Nicoly Lima de Souza, Pedro Matheus Melo Pereira e Pedro Vinícius Díaz de Alencar.
 
 Comparamos duas formas de completar o mesmo Sudoku. A **LTN** acertou mais vezes. A **LBM** foi mais rápida. Quando a resposta tinha erros, usamos um reparo inspirado em **MaxSAT** para tentar de novo.
 
