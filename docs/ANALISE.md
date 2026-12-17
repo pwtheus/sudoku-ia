@@ -60,7 +60,7 @@ As duas técnicas acertaram todas as tentativas e chegaram às mesmas grades. Co
 | LBM + MaxSAT (random) | 29/30 | 0,01856 | 2949,90 | 0,07 | 0,30 |
 | LBM + MaxSAT (greedy) | 24/30 | 0,02527 | 1719,21 | 0,27 | 0,40 |
 
-A LTN só errou o tabuleiro 12 com a semente 0. As três estratégias corrigiram esse caso. A LBM errou sete vezes. Com random, corrigiu seis desses erros. Com degree ou greedy, corrigiu um. Foi nos médios que o sorteio mais ajudou a LBM.
+A LTN  errou somente o tabuleiro 12 com a semente 0. As três estratégias corrigiram esse caso. A LBM errou sete vezes. Com random, corrigiu seis desses erros. Com degree ou greedy, corrigiu um. Foi nos médios que o sorteio mais ajudou a LBM.
 
 ### 2.3 Tabuleiros difíceis (10)
 
