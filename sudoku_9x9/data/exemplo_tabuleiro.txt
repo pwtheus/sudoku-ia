@@ -1,0 +1,13 @@
+# Exemplo de arquivo para: python -m sudoku_9x9 --file sudoku_9x9/data/exemplo_tabuleiro.txt
+# Só os dígitos 0-9 e '.' ou '_' contam como células; o resto (moldura, espaços) é ignorado.
+5 3 . | . 7 . | . . .
+6 . . | 1 9 5 | . . .
+. 9 8 | . . . | . 6 .
+------+-------+------
+8 . . | . 6 . | . . 3
+4 . . | 8 . 3 | . . 1
+7 . . | . 2 . | . . 6
+------+-------+------
+. 6 . | . . . | 2 8 .
+. . . | 4 1 9 | . . 5
+. . . | . 8 . | . 7 9
