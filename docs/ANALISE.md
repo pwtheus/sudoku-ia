@@ -1,6 +1,6 @@
 # Análise crítica do Sudoku 4×4
 
-**Equipe** — Camila dos Santos Soares, Daniel Nunes Santos, José Eduardo Araujo Costa Melo, Nicoly Lima de Souza, Pedro Matheus Melo Pereira e Pedro Vinícius Díaz de Alencar.
+**Equipe** — Camila dos Santos Soares, Daniel Nunes Santos, Jose Eduardo Araujo Costa Melo, Nicoly Lima de Souza, Pedro Matheus Melo Pereira e Pedro Vinícius Díaz de Alencar.
 
 **Repositório** — [pwtheus/sudoku-ia](https://github.com/pwtheus/sudoku-ia)
 
@@ -10,7 +10,7 @@
 |---|---|
 | 1. Contexto e abordagens | Pedro Matheus Melo Pereira |
 | 2. Resultados | Camila dos Santos Soares e Pedro Matheus Melo Pereira |
-| 3. Discussão | Daniel Nunes Santos e José Eduardo Araujo Costa Melo |
+| 3. Discussão | Daniel Nunes Santos e Jose Eduardo Araujo Costa Melo |
 | 4. Trace de resolução | Pedro Vinícius Díaz de Alencar e Nicoly Lima de Souza |
 | 5. Referências consultadas | Pedro Vinícius Díaz de Alencar |
 
